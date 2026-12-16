@@ -1,13 +1,24 @@
 
 
-import yahtzee.iterators as it
+from functools import cache
 from math import inf
+
+import yahtzee.iterators as it
 from yahtzee.payoffs import compute_payoff
 from yahtzee.dice import add_dice_states, dice_state_probability
 
 
 def remaining_dice(dice_state, n_dice):
     return n_dice - sum(dice_state)
+
+
+@cache
+def _reroll_outcomes(kept_dice):
+    """Return the possible final dice states and probabilities for these kept dice."""
+    return tuple(
+        (add_dice_states(kept_dice, new_roll), dice_state_probability(new_roll))
+        for new_roll in it.dice_state_iter(remaining_dice(kept_dice, 5), 6)
+    )
 
 
 def solve_turn(game_state, game_state_values):
@@ -33,9 +44,7 @@ def solve_turn(game_state, game_state_values):
                 if substate != u_dice:
                     value = 0.0
                     # Loop over possible outcomes
-                    for new_roll in it.dice_state_iter(remaining_dice(substate, 5), 6):
-                        v_dice = add_dice_states(substate, new_roll)
-                        p = dice_state_probability(new_roll)
+                    for v_dice, p in _reroll_outcomes(substate):
                         value += p * turn_values[(v_roll, v_dice)]
 
                     if value > best_value:

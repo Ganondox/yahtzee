@@ -57,6 +57,7 @@ def dice_state_probability(state_vec):
     p = DICE_PROB_CACHE.get(state_tuple)
     if p is None:
         p = _dice_state_probability(state_tuple)
+        DICE_PROB_CACHE[state_tuple] = p
 
     return p
 
