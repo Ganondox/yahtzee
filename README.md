@@ -27,6 +27,38 @@ The solver uses `pkg_resources` to load its packaged data, so setuptools
 
 ## Play an automated match
 
+After installing the project, run a match or a series from the repository directory.
+
+On Linux or macOS:
+
+```bash
+.venv/bin/python -m yahtzee_tournament --agents random solver --games 3 --seed 42
+```
+
+On Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe -m yahtzee_tournament --agents random solver --games 3 --seed 42
+```
+
+The command prints each seat's final score and the winner or tied seats.
+Omit `--games` to play one game. For multiple games, the command also prints
+wins and total points by seat, plus the number of tied games. Agent names
+are in seat order. Repeat the command with the same seed to reproduce the series.
+
+Add `--print-rounds` to see each completed round in the terminal. Add
+`--round-log rounds.jsonl` to save one JSON record per round. Use either option
+or both. Use a new filename for each run.
+
+```powershell
+.\.venv\Scripts\python.exe -m yahtzee_tournament --agents random solver --games 3 --seed 42 --print-rounds --round-log rounds.jsonl
+```
+
+Each record includes the game and round numbers, plus the category, points,
+and running total for each seat. Logs appear after all agents finish the round.
+
+### Python API
+
 ```python
 from yahtzee_tournament import RandomLegalAgent, SolverAgent, play_match
 
@@ -40,3 +72,10 @@ can reroll up to twice, and fills one unused category per round. To add an
 agent, implement `choose_action(observation)` and return an entry from
 `observation.legal_actions`. A scoring action is an index into `CATEGORIES`.
 A reroll action is a tuple of six counts, one for each die face.
+
+For each opponent, `observation.opponents` gives their zero-based seat number
+and a read-only `scorecard`. The card's `scores` tuple follows `CATEGORIES`
+and `total` gives the running score. An unfilled category is `None`, and a
+category filled for zero points is `0`. All rolls in a round use the same
+scorecards from the end of the previous round. Current-round scores become
+visible after every player finishes the round.

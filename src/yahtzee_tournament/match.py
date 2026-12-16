@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from random import Random
-from typing import Protocol, Sequence
+from typing import Callable, Protocol, Sequence
 
 from yahtzee.dice import dice_to_state, state_to_dice, subtract_dice_states
 from yahtzee.iterators import dice_substate_iter
@@ -27,16 +27,40 @@ class Scorecard:
 
 
 @dataclass(frozen=True)
+class OpponentScorecard:
+    """An opponent's seat and scorecard at the start of the round."""
+
+    seat: int
+    scorecard: Scorecard
+
+
+@dataclass(frozen=True)
 class Observation:
     round_number: int
     roll_number: int
     dice: tuple[int, ...]
     scorecard: Scorecard
     legal_actions: tuple[Action, ...]
+    seat: int = 0
+    opponents: tuple[OpponentScorecard, ...] = ()
 
 
 class Agent(Protocol):
     def choose_action(self, observation: Observation) -> Action: ...
+
+
+@dataclass(frozen=True)
+class RoundScore:
+    seat: int
+    category: str
+    points: int
+    total: int
+
+
+@dataclass(frozen=True)
+class CompletedRound:
+    round_number: int
+    scores: tuple[RoundScore, ...]
 
 
 @dataclass(frozen=True)
@@ -52,8 +76,13 @@ class MatchResult:
         return tuple(seat for seat, total in enumerate(totals) if total == best)
 
 
-def play_match(agents: Sequence[Agent], *, seed: int | None = None) -> MatchResult:
-    """Run one round per category, with an independent dice stream per seat."""
+def play_match(
+    agents: Sequence[Agent],
+    *,
+    seed: int | None = None,
+    on_round: Callable[[CompletedRound], None] | None = None,
+) -> MatchResult:
+    """Run a match, optionally reporting each round after all seats score."""
     agents = tuple(agents)
     if len(agents) < 2:
         raise ValueError("A match requires at least two agents.")
@@ -63,17 +92,42 @@ def play_match(agents: Sequence[Agent], *, seed: int | None = None) -> MatchResu
     scorecards = tuple(Scorecard((None,) * len(CATEGORIES)) for _ in agents)
 
     for round_number in range(1, len(CATEGORIES) + 1):
+        round_start = scorecards
         scorecards = tuple(
-            _play_turn(agent, card, rng, seat, round_number)
-            for seat, (agent, card, rng) in enumerate(zip(agents, scorecards, dice_rngs))
+            _play_turn(agent, round_start, rng, seat, round_number)
+            for seat, (agent, rng) in enumerate(zip(agents, dice_rngs))
         )
+        if on_round is not None:
+            on_round(_completed_round(round_number, round_start, scorecards))
 
     return MatchResult(scorecards)
 
 
+def _completed_round(
+    round_number: int, before: tuple[Scorecard, ...], after: tuple[Scorecard, ...]
+) -> CompletedRound:
+    scores = []
+    for seat, (previous, current) in enumerate(zip(before, after)):
+        for category, old, new in zip(CATEGORIES, previous.scores, current.scores):
+            if old is None and new is not None:
+                scores.append(RoundScore(seat, category, new, current.total))
+                break
+    return CompletedRound(round_number, tuple(scores))
+
+
 def _play_turn(
-    agent: Agent, card: Scorecard, rng: Random, seat: int, round_number: int
+    agent: Agent,
+    round_start: tuple[Scorecard, ...],
+    rng: Random,
+    seat: int,
+    round_number: int,
 ) -> Scorecard:
+    card = round_start[seat]
+    opponents = tuple(
+        OpponentScorecard(other_seat, other_card)
+        for other_seat, other_card in enumerate(round_start)
+        if other_seat != seat
+    )
     available = tuple(index for index, score in enumerate(card.scores) if score is None)
     dice = tuple(rng.randint(1, 6) for _ in range(5))
 
@@ -82,7 +136,15 @@ def _play_turn(
         legal_actions: tuple[Action, ...] = available
         if roll_number < 3:
             legal_actions += tuple(reroll for reroll in dice_substate_iter(counts) if any(reroll))
-        observation = Observation(round_number, roll_number, dice, card, legal_actions)
+        observation = Observation(
+            round_number=round_number,
+            roll_number=roll_number,
+            dice=dice,
+            scorecard=card,
+            legal_actions=legal_actions,
+            seat=seat,
+            opponents=opponents,
+        )
         action = agent.choose_action(observation)
 
         if not _is_legal_action(action, legal_actions):
