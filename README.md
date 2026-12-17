@@ -5,7 +5,7 @@ Merrell. Its [upstream repository](https://github.com/dpmerrell/yahtzee) and
 original license are credited in this project. The solver source and precomputed
 game state values are in `src/yahtzee`.
 
-## Install
+## Run from source
 
 Use Python 3.12. Create a virtual environment on the machine where you will
 run the project. On a Linux cluster, load the site's Python 3.12 module first
@@ -13,32 +13,32 @@ if required.
 
 ```bash
 python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pip install --no-build-isolation .
-.venv/bin/play_yahtzee
+.venv/bin/python scripts/play_yahtzee.py
 ```
 
 On Windows, use `python -m venv .venv` with Python 3.12 on PATH and run the
-corresponding commands using `.venv\Scripts\python.exe` and
-`.venv\Scripts\play_yahtzee.exe`.
+corresponding commands using `.venv\Scripts\python.exe`.
 
-The solver uses `pkg_resources` to load its packaged data, so setuptools
-81.0.0 is pinned for both building and running the package.
+The scripts load code and precomputed game state values directly from this
+checkout. No package installation or third-party runtime dependencies are
+needed. An older installed copy of Yahtzee will not override the checkout.
+Package installation remains optional; `requirements.txt` supplies setuptools
+for that build workflow.
 
 ## Play an automated match
 
-After installing the project, run a match or a series from the repository directory.
+Run a match or a series from the repository directory.
 
 On Linux or macOS:
 
 ```bash
-.venv/bin/python -m yahtzee_tournament --agents random solver --games 3 --seed 42
+.venv/bin/python scripts/tournament.py --agents random solver --games 3 --seed 42
 ```
 
 On Windows PowerShell:
 
 ```powershell
-.\.venv\Scripts\python.exe -m yahtzee_tournament --agents random solver --games 3 --seed 42
+.\.venv\Scripts\python.exe scripts/tournament.py --agents random solver --games 3 --seed 42
 ```
 
 The command prints each seat's final score and the winner or tied seats.
@@ -51,7 +51,7 @@ Add `--print-rounds` to see each completed round in the terminal. Add
 or both. Use a new filename for each run.
 
 ```powershell
-.\.venv\Scripts\python.exe -m yahtzee_tournament --agents random solver --games 3 --seed 42 --print-rounds --round-log rounds.jsonl
+.\.venv\Scripts\python.exe scripts/tournament.py --agents random solver --games 3 --seed 42 --print-rounds --round-log rounds.jsonl
 ```
 
 Each record includes the game and round numbers, plus the category, points,
@@ -65,7 +65,7 @@ within each pair. Each position in `--agents` is a separate entrant, so
 pairings.
 
 ```powershell
-.\.venv\Scripts\python.exe -m yahtzee_tournament run --agents random solver --games 4 --seed 42 --output-dir results/smoke
+.\.venv\Scripts\python.exe scripts/tournament.py run --agents random solver --games 4 --seed 42 --output-dir results/smoke
 ```
 
 On Linux or macOS, use `.venv/bin/python` in the same command. Choose a new
@@ -91,6 +91,9 @@ print([card.total for card in result.scorecards])
 print(result.winners)  # Zero-based seat indices, including any ties.
 ```
 
+For direct API imports, put the checkout's `src` directory on `PYTHONPATH`
+or install the optional package. The scripts configure their own import path.
+
 The engine plays one round per scoring category. Each agent rolls five dice,
 can reroll up to twice, and fills one unused category per round. To add an
 agent, implement `choose_action(observation)` and return an entry from
@@ -110,9 +113,8 @@ Run these commands after signing in to the cluster's login node. Use a
 checkout that contains both the `run` command and `scripts/tournament.sh`.
 You can clone the branch after pushing it to GitHub or transfer the source
 to the cluster directly. Compute nodes have no internet access. Prepare
-the Conda environment and install all dependencies on the login node before
-submitting. Keep the checkout and environment on a filesystem shared with
-the compute nodes. The batch script activates the prepared environment and
+the Conda environment on the login node before submitting. Keep the checkout
+and environment on a filesystem shared with the compute nodes. The batch script activates the prepared environment and
 runs the tournament.
 
 ### 1. Prepare Conda on the login node
@@ -129,24 +131,23 @@ if conda_base="$(conda info --base)"; then
 fi
 ```
 
-Then create the environment and install the project on the login node:
+Then create the Python environment on the login node:
 
 ```bash
 source "$YAHTZEE_CONDA_SH"
-conda create --yes --prefix "$YAHTZEE_CONDA_PREFIX" python=3.12 pip
+conda create --yes --prefix "$YAHTZEE_CONDA_PREFIX" python=3.12
 conda activate "$YAHTZEE_CONDA_PREFIX"
-python -m pip install -r requirements.txt
-python -m pip install --no-build-isolation .
-python -m yahtzee_tournament run --help
+python scripts/tournament.py run --help
 conda deactivate
 ```
 
 Slurm passes these exported values from your submission shell to the script.
 If your login shell doesn't load `~/.bashrc`, source it before submitting or
 configure your login profile to load it. Both the Conda shell script and the
-environment prefix must be readable from the compute node. When the project
-changes, activate the environment and rerun the project install before
-submitting again.
+environment prefix must be readable from the compute node. Run `source ~/.bashrc`
+in each existing tmux pane that has stale environment variables.
+Source changes take effect on the next run; no reinstall is needed. Keep the
+checkout unchanged while jobs from that checkout are running.
 
 ### 2. Submit a four-game smoke test
 
@@ -183,9 +184,9 @@ script defaults to a separate output directory for each Slurm job.
 
 ### Split a larger tournament across a Slurm array
 
-Prepare and install the environment on the login node as above. The Python
-launcher writes the plan to a new shared output directory and submits it to
-Slurm. This example schedules 20 games for the random-versus-solver pairing
+Prepare the environment on the login node as above. The Python
+launcher writes the plan to a new shared output directory and submits an
+array plus a merge job to Slurm. This example schedules 20 games for the random-versus-solver pairing
 and splits them across four array jobs:
 
 ```bash
@@ -204,7 +205,7 @@ four array jobs, each job runs five games. `--max-parallel 2` allows up to
 two jobs to run concurrently. Choose at most one array job per match.
 
 Omit `--output-dir` to create a timestamped directory under `results/`.
-Use `--dry-run` to save the manifest and preview the submission without
+Use `--dry-run` to save the manifest and preview both submissions without
 calling Slurm. To submit a saved plan, including after a failed
 submission, run:
 
@@ -212,25 +213,27 @@ submission, run:
 "$python_path" scripts/run_tournament.py --manifest results/array-42/manifest.json --max-parallel 2
 ```
 
-Pass `--account` or `--partition` if your cluster requires them.
+Pass `--account` or `--partition` if your cluster requires them. Both jobs
+use those settings. The launcher prints the array and merge job IDs and
+returns immediately; you can disconnect while Slurm runs them.
 
 Each task saves its results and round data in `results/array-42/shards/`.
 Use `--print-rounds` to send rounds to the Slurm console logs as well.
 
-After the tasks finish, merge the results from the login node:
-
-```bash
-"$python_path" -m yahtzee_tournament array-merge results/array-42/manifest.json
-```
+The merge job runs automatically after every array task succeeds, using a
+Slurm `afterok` dependency on the whole array. Its log is
+`slurm-merge-<job-id>.out`. If a task fails, Slurm cancels the dependent merge
+job. If only merge submission fails, the launcher prints a command to retry
+that submission without resubmitting the array.
 
 The merge checks that every match ID occurs exactly once, belongs to its
 assigned task, and has the expected seeds and seat assignments. It writes
 `matches.jsonl`, `standings.csv`, and a combined `rounds.jsonl` in the
 manifest directory. The round file is grouped by task and includes the match
 ID, round number, category, points, and running total for each seat. If
-task 2 fails, resubmit the same script and manifest with `--array=2`.
-Completed tasks with round logs are skipped.
+a task fails, rerun the launcher with `--manifest` as above to submit a new
+array and merge job. Completed tasks with round logs are skipped.
 
 To check the process without Slurm, generate a small plan with `--dry-run`,
-use the same manifest with `array-worker MANIFEST --task-id N --log-rounds`
-for each task ID, then run `array-merge MANIFEST`.
+use `python scripts/tournament.py array-worker MANIFEST --task-id N --log-rounds`
+for each task ID, then run `python scripts/tournament.py array-merge MANIFEST`.

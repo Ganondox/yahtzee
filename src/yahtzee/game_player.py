@@ -3,13 +3,13 @@ from yahtzee.dice import subtract_dice_states
 from yahtzee.solve import solve_turn
 
 import pickle as pkl
-from os import path
+from pathlib import Path
 
 
 # Get precomputed game state values
-import pkg_resources
-PRECOMP_PATH = pkg_resources.resource_filename("yahtzee","game_state_values.pkl")
-PRECOMP_STATE_VALUES = pkl.load(open(PRECOMP_PATH, "rb"))
+PRECOMP_PATH = Path(__file__).with_name("game_state_values.pkl")
+with PRECOMP_PATH.open("rb") as precomp_file:
+    PRECOMP_STATE_VALUES = pkl.load(precomp_file)
 
 
 class OptimalPlayer:
