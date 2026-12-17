@@ -3,9 +3,9 @@
 from functools import cache
 from math import inf
 
-import yahtzee.iterators as it
-from yahtzee.payoffs import compute_payoff
-from yahtzee.dice import add_dice_states, dice_state_probability
+import engine.iterators as it
+from engine.payoffs import compute_payoff
+from engine.dice import add_dice_states, dice_state_probability
 
 
 def remaining_dice(dice_state, n_dice):

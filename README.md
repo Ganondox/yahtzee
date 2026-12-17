@@ -1,9 +1,20 @@
-# Yahtzee solver
+# Yahtzee tournaments
 
 This project starts from the installed `yahtzee-solve` 0.0.1 package by David
 Merrell. Its [upstream repository](https://github.com/dpmerrell/yahtzee) and
-original license are credited in this project. The solver source and precomputed
-game state values are in `src/yahtzee`.
+original license are credited in this project.
+
+The source is split into three packages:
+
+- `src/engine`: shared dice operations, state iterators, and scoring rules.
+- `src/agents`: `agents.py` defines the random and solver agents. The solver,
+  player policy, value-generation tool, and precomputed game state values
+  live here too.
+- `src/tournament`: match execution, observations, action validation,
+  scheduling, standings, array workers, and result merging.
+
+Interactive play is out of scope. Agents use the shared engine rules, and
+the tournament runs games between those agents.
 
 ## Run from source
 
@@ -13,7 +24,7 @@ if required.
 
 ```bash
 python3.12 -m venv .venv
-.venv/bin/python scripts/play_yahtzee.py
+.venv/bin/python scripts/tournament.py --help
 ```
 
 On Windows, use `python -m venv .venv` with Python 3.12 on PATH and run the
@@ -84,7 +95,8 @@ round details with match IDs.
 ### Python API
 
 ```python
-from yahtzee_tournament import RandomLegalAgent, SolverAgent, play_match
+from agents import RandomLegalAgent, SolverAgent
+from tournament import play_match
 
 result = play_match([RandomLegalAgent(seed=1), SolverAgent()], seed=42)
 print([card.total for card in result.scorecards])
@@ -94,7 +106,7 @@ print(result.winners)  # Zero-based seat indices, including any ties.
 For direct API imports, put the checkout's `src` directory on `PYTHONPATH`
 or install the optional package. The scripts configure their own import path.
 
-The engine plays one round per scoring category. Each agent rolls five dice,
+The match runner plays one round per scoring category. Each agent rolls five dice,
 can reroll up to twice, and fills one unused category per round. To add an
 agent, implement `choose_action(observation)` and return an entry from
 `observation.legal_actions`. A scoring action is an index into `CATEGORIES`.

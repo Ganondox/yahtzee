@@ -1,6 +1,5 @@
 """Automated matches using the existing Yahtzee scoring rules."""
 
-from .agents import RandomLegalAgent, SolverAgent
 from .match import (
     CATEGORIES,
     Action,
@@ -22,9 +21,7 @@ __all__ = [
     "MatchResult",
     "Observation",
     "OpponentScorecard",
-    "RandomLegalAgent",
     "RoundScore",
     "Scorecard",
-    "SolverAgent",
     "play_match",
 ]

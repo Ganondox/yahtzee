@@ -1,6 +1,6 @@
 
-from yahtzee.dice import subtract_dice_states
-from yahtzee.solve import solve_turn
+from engine.dice import subtract_dice_states
+from .solve import solve_turn
 
 import pickle as pkl
 from pathlib import Path

@@ -5,18 +5,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "yahtzee-solve"
 version = "0.0.1"
-description = "Yahtzee solver and interactive command line tool"
+description = "Yahtzee engine, agents, and automated tournaments"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = []
 license = "MIT"
 license-files = ["LICENSE.txt"]
 
-[project.scripts]
-play_yahtzee = "yahtzee:play_interactive_game"
-
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-yahtzee = ["game_state_values.pkl"]
+agents = ["game_state_values.pkl"]

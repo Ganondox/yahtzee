@@ -11,8 +11,8 @@ from secrets import randbits
 # Prefer this checkout over any older package installed in the environment.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from yahtzee_tournament.agents import AGENT_NAMES
-from yahtzee_tournament.array import ArrayPlan
+from agents import AGENT_NAMES
+from tournament.array import ArrayPlan
 
 
 def submit(command: list[str], repository: Path) -> str:
