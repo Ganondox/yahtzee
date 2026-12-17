@@ -36,3 +36,19 @@ class SolverAgent:
         dice_state = dice_to_state(observation.dice)
         self._player.set_turn_state((observation.roll_number, dice_state))
         return self._player.get_action()
+
+
+class MaxWinRateAgent:
+    """Choose the action that maximizes the win rate against one opponent"""
+
+    def __init__(self, opponent: str):
+        self.opponent = opponent
+        self.game_state: tuple[bool, ...] | None = None
+        self.player = OptimalPlayer()
+
+    def choose_action(self, observation: Observation) -> Action:
+        game_state = tuple(score is not None for score in observation.scorecard.scores)
+        if game_state != self.game_state:
+            self.game_state = game_state
+            self.player.set_game_state(game_state)
+
