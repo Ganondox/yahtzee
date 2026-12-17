@@ -1,14 +1,27 @@
-"""Plan a Yahtzee tournament and submit it from the Slurm login node."""
+"""Submit a tournament array and an automatic merge job from the Slurm login node."""
 
 import argparse
 import shlex
 import subprocess
-from datetime import UTC, datetime
+import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from secrets import randbits
 
-from yahtzee_tournament.agents import AGENT_NAMES
-from yahtzee_tournament.array import ArrayPlan
+# Prefer this checkout over any older package installed in the environment.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from agents import AGENT_NAMES
+from tournament.array import ArrayPlan
+
+
+def submit(command: list[str], repository: Path) -> str:
+    result = subprocess.run(command, cwd=repository, check=True, stdout=subprocess.PIPE, text=True)
+    # --parsable may return either JOB_ID or JOB_ID;CLUSTER.
+    job_id = result.stdout.strip().split(";", 1)[0]
+    if not job_id.isascii() or not job_id.isdecimal():
+        raise ValueError(f"sbatch returned an unexpected job ID: {result.stdout.strip()!r}")
+    return job_id
 
 
 def main() -> None:
@@ -22,7 +35,7 @@ def main() -> None:
     parser.add_argument("--account", help="Slurm account.")
     parser.add_argument("--partition", help="Slurm partition.")
     parser.add_argument("--print-rounds", action="store_true", help="Also print rounds to Slurm logs.")
-    parser.add_argument("--dry-run", action="store_true", help="Save the plan and print sbatch without submitting.")
+    parser.add_argument("--dry-run", action="store_true", help="Save the plan and print both sbatch commands without submitting.")
     destination = parser.add_mutually_exclusive_group()
     destination.add_argument("--output-dir", type=Path, help="New results directory (default: timestamped).")
     destination.add_argument("--manifest", type=Path, help="Submit a previously saved manifest.")
@@ -49,7 +62,7 @@ def main() -> None:
             seed = args.seed if args.seed is not None else randbits(64)
             tasks = args.arrays if args.arrays is not None else (args.tasks or 1)
             plan = ArrayPlan.create(names, games, seed, tasks)
-            stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%fZ")
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%fZ")
             output = args.output_dir or repository / "results" / f"array-{stamp}"
             manifest = plan.write(output.resolve())
         else:
@@ -61,27 +74,54 @@ def main() -> None:
     array = f"0-{plan.tasks - 1}"
     if args.max_parallel is not None:
         array += f"%{args.max_parallel}"
-    command = ["sbatch", f"--array={array}", "--output=slurm-%A_%a.out"]
+    common = ["sbatch", "--parsable"]
     if args.account is not None:
-        command.append(f"--account={args.account}")
+        common.append(f"--account={args.account}")
     if args.partition is not None:
-        command.append(f"--partition={args.partition}")
+        common.append(f"--partition={args.partition}")
+    command = [*common, f"--array={array}", "--output=slurm-%A_%a.out"]
     command.extend(["scripts/tournament.sh", str(manifest)])
     if args.print_rounds:
         command.append("--print-rounds")
+
+    def merge_command(job_id: str) -> list[str]:
+        return [
+            *common,
+            f"--dependency=afterok:{job_id}",
+            "--kill-on-invalid-dep=yes",
+            "--job-name=yahtzee-merge",
+            "--output=slurm-merge-%j.out",
+            "scripts/tournament.sh", "--merge", str(manifest),
+        ]
 
     print(f"Manifest: {manifest}", flush=True)
     print(f"Seed {plan.seed}, {len(plan.schedule)} matches, {plan.tasks} array jobs", flush=True)
     print(shlex.join(command), flush=True)
     if args.dry_run:
+        print(shlex.join(merge_command("<array-job-id>")), flush=True)
         return
 
     try:
-        subprocess.run(command, cwd=repository, check=True)
+        array_job_id = submit(command, repository)
     except OSError as exc:
         parser.exit(1, f"Could not run sbatch: {exc}\nRetry with --manifest {shlex.quote(str(manifest))}\n")
     except subprocess.CalledProcessError as exc:
         parser.exit(exc.returncode, f"sbatch failed. Retry with --manifest {shlex.quote(str(manifest))}\n")
+    except ValueError as exc:
+        parser.exit(1, f"{exc}\nCheck squeue before retrying; the array may already be submitted.\n")
+
+    print(f"Submitted array job {array_job_id}", flush=True)
+    merge = merge_command(array_job_id)
+    print(shlex.join(merge), flush=True)
+    try:
+        merge_job_id = submit(merge, repository)
+    except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+        parser.exit(
+            1,
+            f"Array job {array_job_id} was submitted, but merge submission failed: {exc}\n"
+            f"From {repository}, retry only the merge submission:\n{shlex.join(merge)}\n",
+        )
+    print(f"Submitted merge job {merge_job_id} (after array {array_job_id} succeeds)", flush=True)
 
 
 if __name__ == "__main__":

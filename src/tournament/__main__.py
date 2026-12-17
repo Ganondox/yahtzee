@@ -11,7 +11,7 @@ from random import Random
 from secrets import randbits
 from typing import Iterable, Iterator, TextIO
 
-from .agents import AGENT_NAMES, RandomLegalAgent, SolverAgent
+from agents import AGENT_NAMES, RandomLegalAgent, SolverAgent
 from .array import ArrayPlan, atomic_text, merge_records, merge_round_logs, round_shard_path, shard_path
 from .match import Agent, CompletedRound, play_match
 from .tournament import ScheduledMatch, schedule_matches, write_standings
@@ -26,7 +26,7 @@ def main() -> None:
         return
     tournament = argv[:1] == ["run"]
     parser = argparse.ArgumentParser(
-        prog="python -m yahtzee_tournament" + (" run" if tournament else ""),
+        prog="python scripts/tournament.py" + (" run" if tournament else ""),
         description="Run a round-robin tournament." if tournament else "Run automated matches.",
         epilog=None if tournament else (
             "Use 'run --help' for tournaments or 'array-plan --help' for Slurm arrays."
@@ -193,7 +193,7 @@ def _play_schedule(
 
 
 def _array_command(command: str, argv: list[str]) -> None:
-    parser = argparse.ArgumentParser(prog=f"python -m yahtzee_tournament {command}")
+    parser = argparse.ArgumentParser(prog=f"python scripts/tournament.py {command}")
     if command == "array-plan":
         parser.add_argument("--agents", nargs="+", choices=AGENT_NAMES, default=list(AGENT_NAMES))
         parser.add_argument("--games", type=int, default=1, help="Games per pairing.")

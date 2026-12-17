@@ -18,11 +18,18 @@ source "$conda_sh"
 conda activate "$conda_prefix"
 
 set -u
+if [[ ${1:-} == --merge ]]; then
+    shift
+    manifest="${1:?Pass the array-plan manifest path after --merge.}"
+    shift
+    exec srun python -u scripts/tournament.py array-merge "$manifest" "$@"
+fi
+
 if [[ -n ${SLURM_ARRAY_TASK_ID:-} ]]; then
     manifest="${1:?Pass the array-plan manifest path after the script filename.}"
     shift
-    exec srun python -u -m yahtzee_tournament array-worker "$manifest" --log-rounds "$@" \
+    exec srun python -u scripts/tournament.py array-worker "$manifest" --log-rounds "$@" \
         --task-id "$SLURM_ARRAY_TASK_ID"
 fi
 
-exec srun python -u -m yahtzee_tournament run --output-dir "$output_dir" --log-rounds "$@"
+exec srun python -u scripts/tournament.py run --output-dir "$output_dir" --log-rounds "$@"

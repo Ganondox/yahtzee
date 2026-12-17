@@ -1,11 +1,14 @@
 """Starter agents for automated matches."""
 
+from __future__ import annotations
+
 from random import Random
+from typing import TYPE_CHECKING
 
-from yahtzee.dice import dice_to_state
-from yahtzee.game_player import OptimalPlayer
+from engine.dice import dice_to_state
 
-from .match import Action, Observation
+if TYPE_CHECKING:
+    from tournament.match import Action, Observation
 
 AGENT_NAMES = ("random", "solver")
 
@@ -24,6 +27,8 @@ class SolverAgent:
     """Use the existing single-player solver to maximize expected score."""
 
     def __init__(self):
+        from .game_player import OptimalPlayer
+
         self._player = OptimalPlayer()
         self._game_state: tuple[bool, ...] | None = None
 

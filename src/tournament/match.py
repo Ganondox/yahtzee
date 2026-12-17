@@ -4,9 +4,9 @@ from dataclasses import dataclass
 from random import Random
 from typing import Callable, Protocol, Sequence
 
-from yahtzee.dice import dice_to_state, state_to_dice, subtract_dice_states
-from yahtzee.iterators import dice_substate_iter
-from yahtzee.payoffs import PAYOFF_LS, compute_payoff
+from engine.dice import dice_to_state, state_to_dice, subtract_dice_states
+from engine.iterators import dice_substate_iter
+from engine.payoffs import PAYOFF_LS, compute_payoff
 
 CATEGORIES = tuple(name for name, _ in PAYOFF_LS)
 
