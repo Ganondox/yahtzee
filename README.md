@@ -110,42 +110,28 @@ Run these commands after signing in to the cluster's login node. Use a
 checkout that contains both the `run` command and `scripts/tournament.sh`.
 You can clone the branch after pushing it to GitHub or transfer the source
 to the cluster directly. Compute nodes have no internet access. Prepare
-the Linux environment and install all dependencies on the login node before
+the Conda environment and install all dependencies on the login node before
 submitting. Keep the checkout and environment on a filesystem shared with
 the compute nodes. The batch script activates the prepared environment and
 runs the tournament.
 
-### 1. Prepare an environment on the login node
+### 1. Prepare Conda on the login node
 
-**Option A: Python venv**
-
-From the repository root, load your site's Python 3.12 module if required,
-then create and activate the environment and install the project:
+From the repository root, load your site's Conda module if required. Use a
+shared Conda installation. Run this once from the cluster checkout to save
+the absolute paths in your cluster account's `~/.bashrc`:
 
 ```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m pip install --no-build-isolation .
-python -m yahtzee_tournament run --help
-deactivate
+if conda_base="$(conda info --base)"; then
+    printf '\n# Yahtzee Slurm environment\nexport YAHTZEE_CONDA_SH=%q\nexport YAHTZEE_CONDA_PREFIX=%q\n' \
+        "$conda_base/etc/profile.d/conda.sh" "$PWD/.conda-env" >> "$HOME/.bashrc"
+    source "$HOME/.bashrc"
+fi
 ```
 
-If the module provides `python` instead of `python3.12`, check
-`python --version` and use `python -m venv .venv`. For clusters that require
-loading modules explicitly inside each job, put the same module-load command
-in the batch script before activation. When the project changes, rerun the
-project install from the activated environment before submitting again.
-
-**Option B: Conda**
-
-If your site provides Conda, use a shared Conda installation and create the
-project environment on the login node. Conda can supply Python 3.12 directly
-when the site Python module is unavailable.
+Then create the environment and install the project on the login node:
 
 ```bash
-export YAHTZEE_CONDA_SH="$(conda info --base)/etc/profile.d/conda.sh"
-export YAHTZEE_CONDA_PREFIX="$PWD/.conda-env"
 source "$YAHTZEE_CONDA_SH"
 conda create --yes --prefix "$YAHTZEE_CONDA_PREFIX" python=3.12 pip
 conda activate "$YAHTZEE_CONDA_PREFIX"
@@ -155,10 +141,12 @@ python -m yahtzee_tournament run --help
 conda deactivate
 ```
 
-Submit from the shell where you exported both variables so Slurm passes them
-to the script. Both the Conda shell script and the environment prefix must
-be readable from the compute node. To switch back to the default `.venv`
-in that shell, run `unset YAHTZEE_CONDA_PREFIX YAHTZEE_CONDA_SH`.
+Slurm passes these exported values from your submission shell to the script.
+If your login shell doesn't load `~/.bashrc`, source it before submitting or
+configure your login profile to load it. Both the Conda shell script and the
+environment prefix must be readable from the compute node. When the project
+changes, activate the environment and rerun the project install before
+submitting again.
 
 ### 2. Submit a four-game smoke test
 
@@ -172,7 +160,8 @@ If required by your site, place `--account=YOUR_ACCOUNT` and
 `--partition=YOUR_PARTITION` before the script filename. The script uses one
 node, one task, 1024 MB per CPU, and a one-hour time limit. Arguments after the
 script filename go to the tournament command. Omit `--print-rounds` to keep
-only match summaries in the Slurm log.
+only match summaries in the Slurm log. Round data is saved to
+`results/slurm-<job-id>/rounds.jsonl` either way.
 
 ### 3. Monitor and check results
 
@@ -183,38 +172,50 @@ squeue -j 12345
 tail -f slurm-12345.out
 sacct -j 12345 --format=JobID,State,ExitCode,Elapsed,MaxRSS
 wc -l results/slurm-12345/matches.jsonl
+wc -l results/slurm-12345/rounds.jsonl
 cat results/slurm-12345/standings.csv
 ```
 
-Run the final two commands once the job finishes. Expect four match records
-and two entrants with four games each. For a larger single-job run, increase
+Check the result files once the job finishes. Expect four match records,
+52 round records, and two entrants with four games each. For a larger single-job run, increase
 `--games` after checking elapsed time and memory on the smoke test. The
 script defaults to a separate output directory for each Slurm job.
 
 ### Split a larger tournament across a Slurm array
 
-Prepare and install the environment on the login node as above. Generate
-one schedule in a new shared output directory. This example schedules
-20 games for the random-versus-solver pairing and splits them across four
-zero-based tasks:
+Prepare and install the environment on the login node as above. The Python
+launcher writes the plan to a new shared output directory and submits it to
+Slurm. This example schedules 20 games for the random-versus-solver pairing
+and splits them across four array jobs:
 
 ```bash
-python_path=.venv/bin/python
-# If you prepared the Conda environment instead:
-# python_path="$YAHTZEE_CONDA_PREFIX/bin/python"
+python_path="$YAHTZEE_CONDA_PREFIX/bin/python"
 
-"$python_path" -m yahtzee_tournament array-plan \
+"$python_path" scripts/run_tournament.py \
     --agents random solver --games 20 --seed 42 --tasks 4 \
-    --output-dir results/array-42
-
-sbatch --array=0-3 --output=slurm-%A_%a.out scripts/tournament.sh \
-    results/array-42/manifest.json --log-rounds
+    --max-parallel 2 --output-dir results/array-42
 ```
 
-Use the array range printed by `array-plan`. A task runs only its assigned
-matches and publishes its JSONL file in `results/array-42/shards/` after it
-finishes. `--log-rounds` saves separate round logs by task. Use
-`--print-rounds` to send rounds to the Slurm console logs as well.
+The launcher defaults to one array job. `--tasks 4` sets the array size
+to four, and `--arrays 6` overrides it to six if both flags are present.
+Each array job requests one Slurm task. The launcher saves the chosen size
+in the manifest and uses it to build the `sbatch` range. With 20 games and
+four array jobs, each job runs five games. `--max-parallel 2` allows up to
+two jobs to run concurrently. Choose at most one array job per match.
+
+Omit `--output-dir` to create a timestamped directory under `results/`.
+Use `--dry-run` to save the manifest and preview the submission without
+calling Slurm. To submit a saved plan, including after a failed
+submission, run:
+
+```bash
+"$python_path" scripts/run_tournament.py --manifest results/array-42/manifest.json --max-parallel 2
+```
+
+Pass `--account` or `--partition` if your cluster requires them.
+
+Each task saves its results and round data in `results/array-42/shards/`.
+Use `--print-rounds` to send rounds to the Slurm console logs as well.
 
 After the tasks finish, merge the results from the login node:
 
@@ -224,11 +225,12 @@ After the tasks finish, merge the results from the login node:
 
 The merge checks that every match ID occurs exactly once, belongs to its
 assigned task, and has the expected seeds and seat assignments. It writes
-`matches.jsonl` and `standings.csv` in the manifest directory. If task 2
-fails, resubmit the same script and manifest with `--array=2`. Tasks with
-completed result files are skipped. Use a new output directory to start
-a fresh run.
+`matches.jsonl`, `standings.csv`, and a combined `rounds.jsonl` in the
+manifest directory. The round file is grouped by task and includes the match
+ID, round number, category, points, and running total for each seat. If
+task 2 fails, resubmit the same script and manifest with `--array=2`.
+Completed tasks with round logs are skipped.
 
-To check the process before submitting, use the same manifest with
-`array-worker MANIFEST --task-id N` for each task ID, then run
-`array-merge MANIFEST`. Use a small schedule for this local check.
+To check the process without Slurm, generate a small plan with `--dry-run`,
+use the same manifest with `array-worker MANIFEST --task-id N --log-rounds`
+for each task ID, then run `array-merge MANIFEST`.

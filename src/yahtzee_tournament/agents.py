@@ -7,6 +7,8 @@ from yahtzee.game_player import OptimalPlayer
 
 from .match import Action, Observation
 
+AGENT_NAMES = ("random", "solver")
+
 
 class RandomLegalAgent:
     """Choose uniformly among the legal scoring and reroll actions."""

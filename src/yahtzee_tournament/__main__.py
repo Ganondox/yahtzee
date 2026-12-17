@@ -11,12 +11,11 @@ from random import Random
 from secrets import randbits
 from typing import Iterable, Iterator, TextIO
 
-from .agents import RandomLegalAgent, SolverAgent
-from .array import ArrayPlan, atomic_text, merge_records, shard_path
+from .agents import AGENT_NAMES, RandomLegalAgent, SolverAgent
+from .array import ArrayPlan, atomic_text, merge_records, merge_round_logs, round_shard_path, shard_path
 from .match import Agent, CompletedRound, play_match
 from .tournament import ScheduledMatch, schedule_matches, write_standings
 
-AGENT_NAMES = ("random", "solver")
 ARRAY_COMMANDS = ("array-plan", "array-worker", "array-merge")
 
 
@@ -48,11 +47,16 @@ def main() -> None:
             "--output-dir", type=Path, default=Path("results/tournament"),
             help="New directory for match records and standings (default: results/tournament).",
         )
+        parser.add_argument(
+            "--log-rounds", action="store_true", help="Save rounds.jsonl in the output directory."
+        )
     args = parser.parse_args(argv[1:] if tournament else argv)
     if len(args.agents) < 2:
         parser.error("--agents requires at least two agents")
     if args.games < 1:
         parser.error("--games must be at least 1")
+    if tournament and args.log_rounds and args.round_log is None:
+        args.round_log = args.output_dir / "rounds.jsonl"
     if args.round_log is not None and args.round_log.exists():
         parser.error(f"--round-log already exists: {args.round_log}")
 
@@ -68,7 +72,7 @@ def main() -> None:
                 args.output_dir.mkdir(parents=True)
             round_log = None
             if args.round_log is not None:
-                round_log = stack.enter_context(args.round_log.open("x", encoding="utf-8"))
+                round_log = stack.enter_context(args.round_log.open("x", encoding="utf-8", newline=""))
             if tournament:
                 match_log = stack.enter_context(matches_path.open("x", encoding="utf-8", newline=""))
                 standings_file = stack.enter_context(
@@ -208,12 +212,7 @@ def _array_command(command: str, argv: list[str]) -> None:
         if command == "array-plan":
             seed = args.seed if args.seed is not None else randbits(64)
             plan = ArrayPlan.create(tuple(args.agents), args.games, seed, args.tasks)
-            args.output_dir.mkdir(parents=True)
-            (args.output_dir / "shards").mkdir()
-            manifest = args.output_dir / "manifest.json"
-            with atomic_text(manifest) as file:
-                json.dump(plan.manifest(), file, indent=2)
-                file.write("\n")
+            manifest = plan.write(args.output_dir)
             print(f"Scheduled {len(plan.schedule)} matches at seed {seed}: {manifest}")
             print(f"Slurm array range: 0-{plan.tasks - 1}")
         elif command == "array-worker":
@@ -223,12 +222,15 @@ def _array_command(command: str, argv: list[str]) -> None:
             plan = ArrayPlan.read(args.manifest, AGENT_NAMES)
             directory = args.manifest.parent
             records = merge_records(plan, directory)
+            logged_rounds = merge_round_logs(plan, directory, records)
             with atomic_text(directory / "matches.jsonl") as file:
                 for record in records:
                     print(json.dumps(record), file=file)
             with atomic_text(directory / "standings.csv") as file:
                 write_standings(file, plan.names, records)
             print(f"Merged {len(records)} matches from {plan.tasks} tasks into {directory}")
+            if logged_rounds:
+                print(f"Merged {logged_rounds} rounds into {directory / 'rounds.jsonl'}")
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
@@ -236,14 +238,15 @@ def _array_command(command: str, argv: list[str]) -> None:
 def _run_array_worker(plan: ArrayPlan, args: argparse.Namespace) -> None:
     games = plan.shard(args.task_id)
     path = shard_path(args.manifest.parent, args.task_id)
-    if path.exists():
+    round_path = round_shard_path(args.manifest.parent, args.task_id)
+    if path.exists() and (not args.log_rounds or round_path.exists()):
         print(f"Task {args.task_id} already has a completed result file: {path}")
         return
     with ExitStack() as stack:
         match_log = stack.enter_context(atomic_text(path))
         round_log = None
         if args.log_rounds:
-            round_log = stack.enter_context(atomic_text(path.with_name(f"rounds-{args.task_id}.jsonl")))
+            round_log = stack.enter_context(atomic_text(round_path))
         for _ in _play_schedule(
             games, plan.names, plan.seed, len(plan.schedule), args.print_rounds, round_log, match_log
         ):

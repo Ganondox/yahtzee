@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Iterator, TextIO
 
+from .match import CATEGORIES
 from .tournament import ScheduledMatch, schedule_matches
 
 
@@ -42,6 +43,16 @@ class ArrayPlan:
                 for match in self.schedule
             ],
         }
+
+    def write(self, directory: Path) -> Path:
+        """Create a new tournament directory and save its manifest."""
+        directory.mkdir(parents=True)
+        (directory / "shards").mkdir()
+        manifest = directory / "manifest.json"
+        with atomic_text(manifest) as file:
+            json.dump(self.manifest(), file, indent=2)
+            file.write("\n")
+        return manifest
 
     @classmethod
     def read(cls, path: Path, agent_names: tuple[str, ...]) -> "ArrayPlan":
@@ -93,6 +104,10 @@ class ArrayPlan:
 
 def shard_path(directory: Path, task: int) -> Path:
     return directory / "shards" / f"task-{task}.jsonl"
+
+
+def round_shard_path(directory: Path, task: int) -> Path:
+    return directory / "shards" / f"rounds-{task}.jsonl"
 
 
 @contextmanager
@@ -148,3 +163,55 @@ def merge_records(plan: ArrayPlan, directory: Path) -> list[dict]:
     if missing_matches:
         raise ValueError("Missing match IDs: " + ", ".join(missing_matches))
     return [records[match.match_id] for match in plan.schedule]
+
+
+def merge_round_logs(plan: ArrayPlan, directory: Path, records: list[dict]) -> int:
+    paths = [round_shard_path(directory, task) for task in range(plan.tasks)]
+    missing = [path.name for path in paths if not path.is_file()]
+    if len(missing) == len(paths):
+        return 0
+    if missing:
+        raise ValueError("Missing round logs: " + ", ".join(missing))
+
+    categories = set(CATEGORIES)
+    count = 0
+    with atomic_text(directory / "rounds.jsonl") as output:
+        for task, path in enumerate(paths):
+            with path.open(encoding="utf-8") as source:
+                for game, match in plan.shard(task):
+                    totals = [0, 0]
+                    filled = [set(), set()]
+                    seats = records[game - 1]["seats"]
+                    for round_number in range(1, len(CATEGORIES) + 1):
+                        try:
+                            row = json.loads(next(source))
+                            if (row["game"], row["match_id"], row["round"]) != (
+                                game, match.match_id, round_number
+                            ):
+                                raise ValueError("Round does not match the saved schedule")
+                            left, right = row["scores"]
+                            for seat, score in enumerate((left, right)):
+                                category = score["category"]
+                                points = score["points"]
+                                if (
+                                    score["seat"] != seat or score["agent"] != seats[seat]["agent"]
+                                    or category not in categories or category in filled[seat]
+                                    or type(points) is not int or points < 0
+                                ):
+                                    raise ValueError(f"Invalid score for seat {seat}")
+                                filled[seat].add(category)
+                                totals[seat] += points
+                                if totals[seat] != score["total"]:
+                                    raise ValueError(f"Incorrect running total for seat {seat}")
+                        except (StopIteration, KeyError, TypeError, ValueError) as exc:
+                            detail = "Missing round record" if isinstance(exc, StopIteration) else str(exc)
+                            raise ValueError(
+                                f"{path.name}, match {match.match_id}, round {round_number}: {detail}"
+                            ) from exc
+                        print(json.dumps(row), file=output)
+                        count += 1
+                    if totals != [seat["score"] for seat in seats]:
+                        raise ValueError(f"{path.name}: final round totals differ for match {match.match_id}")
+                if next(source, None) is not None:
+                    raise ValueError(f"{path.name}: unexpected extra round records")
+    return count
