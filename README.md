@@ -126,8 +126,8 @@ checkout that contains both the `run` command and `scripts/tournament.sh`.
 You can clone the branch after pushing it to GitHub or transfer the source
 to the cluster directly. Compute nodes have no internet access. Prepare
 the Conda environment on the login node before submitting. Keep the checkout
-and environment on a filesystem shared with the compute nodes. The batch script activates the prepared environment and
-runs the tournament.
+and environment on a filesystem shared with the compute nodes. The batch
+script runs the prepared environment's Python by its absolute path.
 
 ### 1. Prepare Conda on the login node
 
@@ -155,11 +155,29 @@ conda deactivate
 
 Slurm passes these exported values from your submission shell to the script.
 If your login shell doesn't load `~/.bashrc`, source it before submitting or
-configure your login profile to load it. Both the Conda shell script and the
-environment prefix must be readable from the compute node. Run `source ~/.bashrc`
-in each existing tmux pane that has stale environment variables.
+configure your login profile to load it. The environment prefix must be
+readable from the compute node. Jobs only require `YAHTZEE_CONDA_PREFIX`;
+they do not source the Conda shell script or activate Conda.
 Source changes take effect on the next run; no reinstall is needed. Keep the
 checkout unchanged while jobs from that checkout are running.
+
+### Submit from an existing tmux pane
+
+Use a tmux pane on the cluster's login node where `sbatch` is available.
+In Bash or Zsh, set the prefix explicitly from the repository root:
+
+```bash
+export YAHTZEE_CONDA_PREFIX="$PWD/.conda-env"
+command -v sbatch
+command -v srun
+"$YAHTZEE_CONDA_PREFIX/bin/python" --version
+```
+
+Python must report 3.12 or newer. You can then run the submission commands
+below in the same pane. There is no need to activate Conda or start another
+shell. If `sbatch` is missing, load your site's Slurm module or restore the
+site environment in that pane before submitting. Existing tmux panes may
+have environment settings from before your Conda changes.
 
 ### 2. Submit a four-game smoke test
 
@@ -193,6 +211,11 @@ Check the result files once the job finishes. Expect four match records,
 52 round records, and two entrants with four games each. For a larger single-job run, increase
 `--games` after checking elapsed time and memory on the smoke test. The
 script defaults to a separate output directory for each Slurm job.
+
+Every batch job logs its compute hostname, Python executable, and Python
+version before running the tournament or merge. Jobs stop immediately if
+that interpreter is older than Python 3.12. Check the top of the Slurm log
+to verify the compute node is using the expected shared environment.
 
 ### Split a larger tournament across a Slurm array
 
