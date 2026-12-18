@@ -1,2 +1,0 @@
-# Optional: needed only to build/install the project as a package.
-setuptools==81.0.0

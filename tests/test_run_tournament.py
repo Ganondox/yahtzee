@@ -22,6 +22,9 @@ class SubmissionTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.output = Path(self.temp.name) / "tournament"
+        self.repository = Path(self.temp.name) / "checkout"
+        (self.repository / "scripts").mkdir(parents=True)
+        (self.repository / "scripts/tournament.sh").touch()
 
     def invoke(self, *args, responses=("123\n", "124\n")):
         self.stdout = io.StringIO()
@@ -30,9 +33,21 @@ class SubmissionTests(unittest.TestCase):
             item if isinstance(item, Exception) else subprocess.CompletedProcess([], 0, stdout=item)
             for item in responses
         ]
+        responses_iter = iter(effects)
+
+        def submit_response(*args, **kwargs):
+            # Slurm opens stdout/stderr before the batch script can create directories.
+            self.assertTrue((self.repository / "results/slurm").is_dir())
+            self.assertFalse((self.repository / "slurm").exists())
+            response = next(responses_iter)
+            if isinstance(response, Exception):
+                raise response
+            return response
+
         with (
             patch.object(sys, "argv", ["run_tournament.py", *map(str, args)]),
-            patch.object(launcher.subprocess, "run", side_effect=effects) as self.run,
+            patch.object(launcher, "__file__", str(self.repository / "scripts/run_tournament.py")),
+            patch.object(launcher.subprocess, "run", side_effect=submit_response) as self.run,
             contextlib.redirect_stdout(self.stdout),
             contextlib.redirect_stderr(self.stderr),
         ):
@@ -49,10 +64,13 @@ class SubmissionTests(unittest.TestCase):
         self.new_plan("--account", "research", "--partition", "batch", "--print-rounds")
         array, merge = [call.args[0] for call in self.run.call_args_list]
         self.assertIn("--array=0-3%2", array)
+        self.assertIn("--output=results/slurm/slurm-%A_%a.out", array)
+        self.assertIn("--error=results/slurm/slurm-%A_%a.out", array)
         self.assertIn("--print-rounds", array)
         self.assertIn("--dependency=afterok:123", merge)
         self.assertIn("--kill-on-invalid-dep=yes", merge)
-        self.assertIn("--output=slurm-merge-%j.out", merge)
+        self.assertIn("--output=results/slurm/slurm-merge-%j.out", merge)
+        self.assertIn("--error=results/slurm/slurm-merge-%j.out", merge)
         self.assertEqual(merge[-3:], ["scripts/tournament.sh", "--merge", str(self.output / "manifest.json")])
         self.assertFalse(any(arg.startswith("--array=") for arg in merge))
         self.assertNotIn("--print-rounds", merge)
@@ -60,7 +78,7 @@ class SubmissionTests(unittest.TestCase):
             self.assertIn("--parsable", call.args[0])
             self.assertIn("--account=research", call.args[0])
             self.assertIn("--partition=batch", call.args[0])
-            self.assertEqual(call.kwargs["cwd"], REPOSITORY)
+            self.assertEqual(call.kwargs["cwd"], self.repository)
         self.assertIn("Submitted merge job 124", self.stdout.getvalue())
 
     def test_dry_run_previews_both_jobs_without_submitting(self):

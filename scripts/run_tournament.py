@@ -56,6 +56,7 @@ def main() -> None:
         parser.error(f"Missing Slurm job script: {job_script}")
 
     try:
+        (repository / "results" / "slurm").mkdir(parents=True, exist_ok=True)
         if args.manifest is None:
             names = tuple(args.agents) if args.agents is not None else AGENT_NAMES
             games = args.games if args.games is not None else 1
@@ -79,7 +80,8 @@ def main() -> None:
         common.append(f"--account={args.account}")
     if args.partition is not None:
         common.append(f"--partition={args.partition}")
-    command = [*common, f"--array={array}", "--output=slurm-%A_%a.out"]
+    array_log = "results/slurm/slurm-%A_%a.out"
+    command = [*common, f"--array={array}", f"--output={array_log}", f"--error={array_log}"]
     command.extend(["scripts/tournament.sh", str(manifest)])
     if args.print_rounds:
         command.append("--print-rounds")
@@ -90,7 +92,8 @@ def main() -> None:
             f"--dependency=afterok:{job_id}",
             "--kill-on-invalid-dep=yes",
             "--job-name=yahtzee-merge",
-            "--output=slurm-merge-%j.out",
+            "--output=results/slurm/slurm-merge-%j.out",
+            "--error=results/slurm/slurm-merge-%j.out",
             "scripts/tournament.sh", "--merge", str(manifest),
         ]
 
