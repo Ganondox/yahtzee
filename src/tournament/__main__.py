@@ -91,7 +91,7 @@ def _make_agent(name: str, seed: int) -> Agent:
     if name == "random":
         return RandomLegalAgent(seed=seed)
     if name == "random-greedy":
-        return RandomGreedyAgent(seed=seed)
+        return RandomGreedyAgent()
     if name == "solver":
         return SolverAgent()
     raise ValueError(f"Unknown agent: {name}")

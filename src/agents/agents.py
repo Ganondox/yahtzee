@@ -26,24 +26,9 @@ class RandomLegalAgent:
 
 
 class RandomGreedyAgent:
-    """Randomize rerolls, then score the highest-value available category."""
-
-    def __init__(self, *, seed: int | None = None):
-        self._rng = Random(seed)
-        self._rerolls_remaining = 0
+    """Score the highest-value available category on the initial roll."""
 
     def choose_action(self, observation: Observation) -> Action:
-        if observation.roll_number == 1:
-            self._rerolls_remaining = self._rng.randrange(3)
-
-        if self._rerolls_remaining > 0 and observation.roll_number < 3:
-            # Sample uniformly from nonempty subsets of the five physical dice.
-            mask = self._rng.randrange(1, 1 << len(observation.dice))
-            self._rerolls_remaining -= 1
-            return dice_to_state(
-                die for index, die in enumerate(observation.dice) if mask & (1 << index)
-            )
-
         counts = dice_to_state(observation.dice)
         categories = (action for action in observation.legal_actions if isinstance(action, int))
         # Break equal-score ties by the scorecard's category order.
