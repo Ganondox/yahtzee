@@ -11,7 +11,7 @@ from secrets import randbits
 # Prefer this checkout over any older package installed in the environment.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from agents import AGENT_NAMES
+from agents import AGENT_NAMES, DEFAULT_AGENT_NAMES
 from tournament.array import ArrayPlan
 
 
@@ -58,7 +58,7 @@ def main() -> None:
     try:
         (repository / "results" / "slurm").mkdir(parents=True, exist_ok=True)
         if args.manifest is None:
-            names = tuple(args.agents) if args.agents is not None else AGENT_NAMES
+            names = tuple(args.agents) if args.agents is not None else DEFAULT_AGENT_NAMES
             games = args.games if args.games is not None else 1
             seed = args.seed if args.seed is not None else randbits(64)
             tasks = args.arrays if args.arrays is not None else (args.tasks or 1)

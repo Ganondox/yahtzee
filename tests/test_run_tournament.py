@@ -125,6 +125,16 @@ class SubmissionTests(unittest.TestCase):
         self.assertEqual(self.run.call_count, 2)
         self.assertIn("--dependency=afterok:123", self.run.call_args.args[0])
 
+    def test_new_agent_is_accepted_in_launcher_manifest(self):
+        self.invoke(
+            "--agents", "random-greedy", "random", "--games", "4", "--seed", "42",
+            "--tasks", "2", "--dry-run", "--output-dir", self.output,
+        )
+        plan = launcher.ArrayPlan.read(self.output / "manifest.json", launcher.AGENT_NAMES)
+        self.assertEqual(plan.names, ("random-greedy", "random"))
+        self.assertEqual(plan.tasks, 2)
+        self.run.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

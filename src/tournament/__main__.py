@@ -11,7 +11,7 @@ from random import Random
 from secrets import randbits
 from typing import Iterable, Iterator, TextIO
 
-from agents import AGENT_NAMES, RandomLegalAgent, SolverAgent
+from agents import AGENT_NAMES, DEFAULT_AGENT_NAMES, RandomGreedyAgent, RandomLegalAgent, SolverAgent
 from .array import ArrayPlan, atomic_text, merge_records, merge_round_logs, round_shard_path, shard_path
 from .match import Agent, CompletedRound, play_match
 from .tournament import ScheduledMatch, schedule_matches, write_standings
@@ -33,7 +33,7 @@ def main() -> None:
         ),
     )
     parser.add_argument(
-        "--agents", nargs="+", choices=AGENT_NAMES, default=list(AGENT_NAMES)
+        "--agents", nargs="+", choices=AGENT_NAMES, default=list(DEFAULT_AGENT_NAMES)
     )
     parser.add_argument(
         "--games", type=int, default=1,
@@ -88,7 +88,13 @@ def main() -> None:
 
 
 def _make_agent(name: str, seed: int) -> Agent:
-    return RandomLegalAgent(seed=seed) if name == "random" else SolverAgent()
+    if name == "random":
+        return RandomLegalAgent(seed=seed)
+    if name == "random-greedy":
+        return RandomGreedyAgent(seed=seed)
+    if name == "solver":
+        return SolverAgent()
+    raise ValueError(f"Unknown agent: {name}")
 
 
 def _run_series(args: argparse.Namespace, round_log: TextIO | None) -> None:
@@ -103,7 +109,7 @@ def _run_series(args: argparse.Namespace, round_log: TextIO | None) -> None:
         if args.games > 1:
             print(f"Game {game}/{args.games}", flush=True)
         agents = [
-            _make_agent(name, agent_rng.getrandbits(128)) if name == "random" else SolverAgent()
+            _make_agent(name, agent_rng.getrandbits(128) if name != "solver" else 0)
             for name in args.agents
         ]
         seed = args.seed if game == 1 else game_rng.getrandbits(128)
@@ -195,7 +201,7 @@ def _play_schedule(
 def _array_command(command: str, argv: list[str]) -> None:
     parser = argparse.ArgumentParser(prog=f"python scripts/tournament.py {command}")
     if command == "array-plan":
-        parser.add_argument("--agents", nargs="+", choices=AGENT_NAMES, default=list(AGENT_NAMES))
+        parser.add_argument("--agents", nargs="+", choices=AGENT_NAMES, default=list(DEFAULT_AGENT_NAMES))
         parser.add_argument("--games", type=int, default=1, help="Games per pairing.")
         parser.add_argument("--seed", type=int, help="Seed for the entire tournament.")
         parser.add_argument("--tasks", type=int, required=True, help="Number of array tasks.")
